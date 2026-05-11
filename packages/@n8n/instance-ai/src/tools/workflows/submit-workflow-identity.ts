@@ -15,7 +15,6 @@
  */
 
 import { createTool } from '@mastra/core/tools';
-import type { Workspace } from '@mastra/core/workspace';
 
 import type { CredentialEntry, CredentialMap } from './resolve-credentials';
 import {
@@ -37,6 +36,7 @@ import type {
 	RemediationMetadata,
 	WorkflowLoopState,
 } from '../../workflow-loop/workflow-loop-state';
+import type { SandboxWorkspace } from '../../workspace/sandbox-fs';
 
 export type SubmitExecute = (input: SubmitWorkflowInput) => Promise<SubmitWorkflowOutput>;
 
@@ -213,7 +213,7 @@ export function wrapSubmitExecuteWithIdentity(
  */
 export function createIdentityEnforcedSubmitWorkflowTool(args: {
 	context: InstanceAiContext;
-	workspace: Workspace;
+	workspace: SandboxWorkspace;
 	credentialMap?: CredentialMap;
 	availableCredentials?: CredentialEntry[];
 	onAttempt: (attempt: SubmitWorkflowAttempt) => Promise<void> | void;

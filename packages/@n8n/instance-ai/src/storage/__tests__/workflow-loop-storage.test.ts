@@ -1,19 +1,24 @@
-import type { Memory } from '@mastra/memory';
-
-jest.mock('../thread-patch', () => ({
-	patchThread: jest.fn(),
-}));
-
 import type { WorkflowLoopState, AttemptRecord } from '../../workflow-loop/workflow-loop-state';
-import { patchThread } from '../thread-patch';
+import { patchThread, type PatchableThreadMemory } from '../thread-patch';
+import type * as ThreadPatchModule from '../thread-patch';
 import { WorkflowLoopStorage } from '../workflow-loop-storage';
 
-const mockedPatchThread = jest.mocked(patchThread);
+jest.mock('../thread-patch', () => {
+	const actual = jest.requireActual<typeof ThreadPatchModule>('../thread-patch');
 
-function makeMemory(): Memory {
+	return {
+		...actual,
+		patchThread: jest.fn(),
+	};
+});
+
+const mockedPatchThread = jest.mocked(patchThread);
+type TestMemory = PatchableThreadMemory & { getThreadById: jest.Mock };
+
+function makeMemory(): TestMemory {
 	return {
 		getThreadById: jest.fn(),
-	} as unknown as Memory;
+	};
 }
 
 function makeState(overrides: Partial<WorkflowLoopState> = {}): WorkflowLoopState {
@@ -49,7 +54,7 @@ const baseThread = {
 };
 
 describe('WorkflowLoopStorage', () => {
-	let memory: Memory;
+	let memory: TestMemory;
 	let storage: WorkflowLoopStorage;
 
 	beforeEach(() => {

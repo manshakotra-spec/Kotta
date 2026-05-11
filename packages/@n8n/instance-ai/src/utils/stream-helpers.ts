@@ -15,14 +15,11 @@ export interface SuspensionInfo {
 	toolName?: string;
 }
 
-/**
- * Extract suspension info from a Mastra stream chunk.
- * Returns null if the chunk is not a suspension.
- */
+/** Extract suspension info from a stream chunk. */
 export function parseSuspension(chunk: unknown): SuspensionInfo | null {
 	if (!isRecord(chunk) || chunk.type !== 'tool-call-suspended') return null;
 
-	const sp = isRecord(chunk.payload) ? chunk.payload : {};
+	const sp = isRecord(chunk.payload) ? chunk.payload : chunk;
 	const suspPayload = isRecord(sp.suspendPayload) ? sp.suspendPayload : {};
 	const tcId = typeof sp.toolCallId === 'string' ? sp.toolCallId : '';
 	const reqId =
@@ -37,13 +34,50 @@ export function parseSuspension(chunk: unknown): SuspensionInfo | null {
 
 /** Type for Mastra's resumeStream method (not exported by the framework). */
 export interface Resumable {
-	resumeStream: (
+	resumeStream?: (
 		data: Record<string, unknown>,
 		options: Record<string, unknown>,
-	) => Promise<{ runId?: string; fullStream: AsyncIterable<unknown>; text: Promise<string> }>;
+	) => Promise<unknown>;
+	resume?: (
+		method: 'stream',
+		data: Record<string, unknown>,
+		options: Record<string, unknown>,
+	) => Promise<unknown>;
+}
+
+function hasResumeStream(agent: Record<string, unknown>): agent is {
+	resumeStream: NonNullable<Resumable['resumeStream']>;
+} {
+	return typeof agent.resumeStream === 'function';
+}
+
+function hasResume(agent: Record<string, unknown>): agent is {
+	resume: NonNullable<Resumable['resume']>;
+} {
+	return typeof agent.resume === 'function';
 }
 
 /** Cast an agent to Resumable for suspend/resume operations. */
 export function asResumable(agent: unknown): Resumable {
 	return agent as Resumable;
+}
+
+export async function resumeStream(
+	agent: unknown,
+	data: Record<string, unknown>,
+	options: Record<string, unknown>,
+): Promise<unknown> {
+	if (!isRecord(agent)) {
+		throw new Error('Agent does not support stream resume');
+	}
+
+	if (hasResumeStream(agent)) {
+		return await agent.resumeStream(data, options);
+	}
+
+	if (hasResume(agent)) {
+		return await agent.resume('stream', data, options);
+	}
+
+	throw new Error('Agent does not support stream resume');
 }
