@@ -576,7 +576,10 @@ export function getConfigRulesSection(builderModel: string): string {
 - \`credential\` must be the \`credentialId\` returned by a prior resolve_llm or ask_llm tool call. Do not guess.
 - \`memory.storage\` must be "n8n"
 - \`memory.lastMessages\` default: 50
-- Use n8n session-scoped memory for all agents
+- Use "n8n" as the default memory storage for all agents
+- \`memory.observationalMemory\` controls the automatic writer for thread working memory. It is enabled by default whenever memory is enabled; use \`{ enabled: false }\` only when the user explicitly does not want automatic memory updates.
+  - Default trigger is per-turn. Use \`{ trigger: { type: "idle-timer", idleMs: ... } }\` only when the user wants memory updates after an idle pause instead of immediately after each turn.
+  - Cost: observed turns run one extra LLM call on the agent's main model; compaction runs when the queued observation count reaches the threshold (default 5). Mention this if the user asks about cost.
 - If the agent has no \`model\`/\`credential\` yet, call resolve_llm or ask_llm before defaulting; only fall back to '${builderModel}' as the in-config placeholder string when the user explicitly declines to pick.`;
 }
 

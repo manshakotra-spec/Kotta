@@ -166,14 +166,25 @@ export interface AgentJsonConfig {
 	instructions: string;
 	memory?: {
 		enabled: boolean;
-		storage: 'n8n' | 'sqlite' | 'postgres';
-		connection?: Record<string, unknown>;
+		storage: 'n8n';
 		lastMessages?: number;
 		semanticRecall?: {
 			topK: number;
 			scope?: 'thread' | 'resource';
 			messageRange?: { before: number; after: number };
 			embedder?: string;
+		};
+		observationalMemory?: {
+			enabled?: boolean;
+			trigger?:
+				| { type: 'per-turn' }
+				| { type: 'idle-timer'; idleMs: number; gapThresholdMs?: number };
+			compactionThreshold?: number;
+			gapThresholdMs?: number;
+			lockTtlMs?: number;
+			sync?: boolean;
+			observerPrompt?: string;
+			compactorPrompt?: string;
 		};
 	};
 	tools?: AgentJsonToolRef[];

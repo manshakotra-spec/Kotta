@@ -25,8 +25,13 @@ jest.mock('ai', () => ({
 		await mockGenerateText(call),
 }));
 
-function msg(id: string, text: string, createdAt = new Date()): AgentDbMessage {
-	return { id, createdAt, role: 'user', content: [{ type: 'text', text }] };
+function msg(
+	id: string,
+	text: string,
+	createdAt = new Date(),
+	role: 'user' | 'assistant' = 'user',
+): AgentDbMessage {
+	return { id, createdAt, role, content: [{ type: 'text', text }] };
 }
 
 function row(text: string): NewObservation {
@@ -197,6 +202,40 @@ describe('runObservationalCycle', () => {
 		});
 	});
 
+	it('uses neutral gap text when the first post-gap message is not from the user', async () => {
+		const mem = new InMemoryMemory();
+		const first = new Date('2026-05-07T10:00:00.000Z');
+		const second = new Date('2026-05-07T12:00:00.000Z');
+		await save(mem, [msg('m1', 'first', first)]);
+		await runObservationalCycle(opts(mem));
+		await save(mem, [msg('m2', 'later', second, 'assistant')]);
+
+		let observedGap: Parameters<ObserveFn>[0]['gap'] = null;
+		const observe = jest.fn<ReturnType<ObserveFn>, Parameters<ObserveFn>>(async (ctx) => {
+			observedGap = ctx.gap;
+			return await Promise.resolve([]);
+		});
+
+		await runObservationalCycle(opts(mem, { observe }));
+
+		expect(observedGap).toMatchObject({
+			durationMs: 2 * 60 * 60 * 1000,
+			text: 'Conversation continued after 2h of inactivity.',
+			previousObservedAt: first,
+			nextMessageAt: second,
+		});
+		const rows = await mem.getObservations({ scopeKind: 'thread', scopeId: 't-1' });
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({
+			kind: 'gap',
+			payload: {
+				category: 'continuity',
+				text: 'Conversation continued after 2h of inactivity.',
+			},
+			createdAt: second,
+		});
+	});
+
 	it('does not add gap rows on first observation or below the configured bound', async () => {
 		const mem = new InMemoryMemory();
 		const first = new Date('2026-05-07T10:00:00.000Z');
@@ -292,6 +331,20 @@ describe('runObservationalCycle', () => {
 		const call = mockGenerateText.mock.calls[0][0];
 		expect(call.system).toBe(DEFAULT_OBSERVER_PROMPT);
 		expect(call.system).toContain('category');
+		expect(call.system).toContain('Do not record assistant-only uncertainty');
+		expect(call.system).toContain(
+			'Record a follow-up or active item only when the user asks for it',
+		);
+		expect(call.system).toContain('User messages are authoritative');
+		expect(call.system).toContain('A normal assistant reply is not verification evidence');
+		expect(call.system).toContain('Do not record assistant-created checklists');
+		expect(call.system).toContain('Assistant statements like "we should check X"');
+		expect(call.system).toContain('which file/table handles Y?');
+		expect(call.system).toContain('Do not record assistant self-assessments');
+		expect(call.system).toContain('memory drawer shows it');
+		expect(call.system).toContain('the test passed');
+		expect(call.system).not.toContain('Do not treat assistant acknowledgements');
+		expect(call.system).not.toContain('actions performed by the main agent');
 		expect(call.system).toContain('Do not emit temporal-gap rows');
 		expect(call.prompt).toContain('Computed temporal gap:');
 		expect(call.prompt).toContain('User returned after 2h of inactivity.');
@@ -318,6 +371,21 @@ describe('runObservationalCycle', () => {
 		expect(compactorCall.system).toContain(
 			'Do not delete useful thread context merely because it is old',
 		);
+		expect(compactorCall.system).toContain('Preserve the template structure');
+		expect(compactorCall.system).toContain(
+			'Remove claims that this memory is available in other sessions, new threads, or cross-thread profiles',
+		);
+		expect(compactorCall.system).toContain('Do not write assistant self-assessments');
+		expect(compactorCall.system).toContain('memory worked');
+		expect(compactorCall.system).toContain('A queued row based only on an assistant claim');
+		expect(compactorCall.system).toContain('Prune assistant-originated debugging scaffolding');
+		expect(compactorCall.system).toContain('memory drawer shows it');
+		expect(compactorCall.system).toContain('Open follow-ups must be user-requested');
+		expect(compactorCall.system).toContain(
+			'Remove existing follow-ups that came only from assistant questions',
+		);
+		expect(compactorCall.system).not.toContain('The observer owns memory updates');
+		expect(compactorCall.system).not.toContain('Which DB schema is Robin using?');
 		expect(compactorCall.prompt).toContain('### continuity / gap');
 		expect(compactorCall.prompt).toContain('duration=2h');
 		expect(compactorCall.prompt).toContain('### decisions / observation');
