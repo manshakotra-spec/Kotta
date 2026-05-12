@@ -78,7 +78,6 @@ export class WorkflowCreationService {
 		// Ensure workflow is created as inactive
 		newWorkflow.active = false;
 		newWorkflow.versionId = uuid();
-
 		await validateEntity(newWorkflow);
 
 		if (tagIds?.length && !this.globalConfig.tags.disabled) {
@@ -110,6 +109,7 @@ export class WorkflowCreationService {
 		WorkflowHelpers.addNodeIds(newWorkflow);
 		WorkflowHelpers.resolveNodeWebhookIds(newWorkflow, this.nodeTypes);
 		WorkflowHelpers.validateWorkflowStructure(newWorkflow);
+		WorkflowHelpers.validateWorkflowNodeGroups(newWorkflow);
 
 		if ('pinData' in newWorkflow) {
 			WorkflowHelpers.validatePinDataSize(newWorkflow);
