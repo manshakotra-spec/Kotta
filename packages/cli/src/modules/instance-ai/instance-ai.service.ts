@@ -49,6 +49,7 @@ import {
 	TerminalOutcomeStorage,
 	applyPlannedTaskPermissions,
 	PLANNED_TASK_PERMISSION_OVERRIDES,
+	EXTENDED_THINKING,
 	BuilderSandboxSessionRegistry,
 	releaseTraceClient,
 	submitLangsmithUserFeedback,
@@ -3006,7 +3007,10 @@ export class InstanceAiService {
 									thread: threadId,
 								},
 								providerOptions: {
-									anthropic: { cacheControl: { type: 'ephemeral' } },
+									anthropic: {
+										cacheControl: { type: 'ephemeral' },
+										thinking: EXTENDED_THINKING,
+									},
 								},
 							},
 							{
@@ -3031,7 +3035,10 @@ export class InstanceAiService {
 								thread: threadId,
 							},
 							providerOptions: {
-								anthropic: { cacheControl: { type: 'ephemeral' } },
+								anthropic: {
+									cacheControl: { type: 'ephemeral' },
+									thinking: EXTENDED_THINKING,
+								},
 							},
 						},
 						{
