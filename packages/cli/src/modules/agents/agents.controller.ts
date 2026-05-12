@@ -1,11 +1,13 @@
 import {
 	AGENT_SCHEDULE_TRIGGER_TYPE,
 	type AgentBuilderMessagesResponse,
+	type AgentCredentialIntegration,
 	type AgentIntegrationStatusResponse,
 	type AgentPersistedMessageDto,
 	type AgentSkill,
 	type AgentScheduleConfig,
 	type AgentSseEvent,
+	type AgentTelegramIntegrationSettings,
 	type ChatIntegrationDescriptor,
 	AgentBuildResumeDto,
 	AgentChatMessageDto,
@@ -34,6 +36,7 @@ import { randomUUID } from 'crypto';
 import type { Request, Response } from 'express';
 
 import { CredentialsService } from '@/credentials/credentials.service';
+import { BadRequestError } from '@/errors/response-errors/bad-request.error';
 import { ConflictError } from '@/errors/response-errors/conflict.error';
 import { NotFoundError } from '@/errors/response-errors/not-found.error';
 
@@ -53,6 +56,8 @@ import { ChatIntegrationRegistry } from './integrations/agent-chat-integration';
 import { AgentScheduleService } from './integrations/agent-schedule.service';
 import { ChatIntegrationService } from './integrations/chat-integration.service';
 import { AgentRepository } from './repositories/agent.repository';
+
+const TELEGRAM_INTEGRATION_TYPE = 'telegram';
 
 /**
  * Builder side-effects: when the LLM streams arguments for `build_custom_tool`
@@ -102,6 +107,24 @@ export class AgentsController {
 		private readonly agentExecutionService: AgentExecutionService,
 		private readonly chatIntegrationRegistry: ChatIntegrationRegistry,
 	) {}
+
+	private settingsForConnect(
+		type: string,
+		settings: AgentTelegramIntegrationSettings | undefined,
+	): AgentTelegramIntegrationSettings | undefined {
+		if (type !== TELEGRAM_INTEGRATION_TYPE) {
+			if (settings) {
+				throw new BadRequestError('Integration settings are only supported for Telegram');
+			}
+			return undefined;
+		}
+
+		if (!settings) {
+			throw new BadRequestError('Telegram access settings are required');
+		}
+
+		return settings;
+	}
 
 	@Post('/')
 	@ProjectScope('agent:create')
@@ -649,6 +672,7 @@ export class AgentsController {
 		@Body payload: AgentIntegrationDto,
 	) {
 		const { type, credentialId } = payload;
+		const settings = this.settingsForConnect(type, payload.settings);
 		const agent = await this.agentRepository.findByIdAndProjectId(agentId, req.params.projectId);
 		if (!agent) throw new NotFoundError(`Agent "${agentId}" not found`);
 		if (!agent.publishedVersion)
@@ -669,6 +693,7 @@ export class AgentsController {
 			type,
 			req.user.id,
 			agent.projectId,
+			settings ? { settings } : {},
 		);
 
 		// Persist the integration reference on the agent
@@ -676,10 +701,24 @@ export class AgentsController {
 		const alreadyExists = existing.some(
 			(i) => isAgentCredentialIntegration(i) && i.type === type && i.credentialId === credentialId,
 		);
-		if (!alreadyExists) {
-			agent.integrations = [...existing, { type, credentialId, credentialName: credential.name }];
-			await this.agentRepository.save(agent);
-		}
+		const integration: AgentCredentialIntegration = {
+			type,
+			credentialId,
+			credentialName: credential.name,
+			...(settings ? { settings } : {}),
+		};
+
+		// Replace existing integration or append a new one
+		agent.integrations = alreadyExists
+			? existing.map((existingIntegration) =>
+					isAgentCredentialIntegration(existingIntegration) &&
+					existingIntegration.type === type &&
+					existingIntegration.credentialId === credentialId
+						? integration
+						: existingIntegration,
+				)
+			: [...existing, integration];
+		await this.agentRepository.save(agent);
 
 		// Notify peer mains so they connect the integration too — without this
 		// step inbound webhooks load-balanced to a follower would 404.
@@ -688,6 +727,7 @@ export class AgentsController {
 			type,
 			credentialId,
 			'connect',
+			settings,
 		);
 
 		return { status: 'connected' };
@@ -790,10 +830,25 @@ export class AgentsController {
 		const agent = await this.agentRepository.findByIdAndProjectId(agentId, req.params.projectId);
 		if (!agent) throw new NotFoundError(`Agent "${agentId}" not found`);
 
+		// Decorate live chat connections with the settings persisted on the agent.
+		// The bridge doesn't surface them itself (the persisted entry is the
+		// single source of truth), so the controller stitches them in here.
 		const chatStatus = this.chatIntegrationService.getStatus(agentId);
+		const settingsByKey = new Map<string, AgentTelegramIntegrationSettings>();
+		for (const i of agent.integrations ?? []) {
+			if (isAgentCredentialIntegration(i) && i.settings) {
+				settingsByKey.set(`${i.type}:${i.credentialId}`, i.settings);
+			}
+		}
+		const chatIntegrations = chatStatus.integrations.map((i) => {
+			const settings = i.credentialId
+				? settingsByKey.get(`${i.type}:${i.credentialId}`)
+				: undefined;
+			return settings ? { ...i, settings } : i;
+		});
 		const schedule = this.agentScheduleService.getConfig(agent);
 		const scheduleIntegrations = schedule.active ? [{ type: AGENT_SCHEDULE_TRIGGER_TYPE }] : [];
-		const connectedIntegrations = [...chatStatus.integrations, ...scheduleIntegrations];
+		const connectedIntegrations = [...chatIntegrations, ...scheduleIntegrations];
 
 		return {
 			status: connectedIntegrations.length > 0 ? 'connected' : 'disconnected',
