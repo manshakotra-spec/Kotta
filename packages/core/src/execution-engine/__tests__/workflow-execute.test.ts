@@ -46,9 +46,11 @@ import {
 } from 'n8n-workflow';
 import assert from 'node:assert';
 
-import * as Helpers from '@test/helpers';
-import { legacyWorkflowExecuteTests, v1WorkflowExecuteTests } from '@test/helpers/constants';
-
+import * as Helpers from '../../../test/helpers';
+import {
+	legacyWorkflowExecuteTests,
+	v1WorkflowExecuteTests,
+} from '../../../test/helpers/constants';
 import type { ExecutionLifecycleHooks } from '../execution-lifecycle-hooks';
 import { DirectedGraph } from '../partial-execution-utils';
 import * as partialExecutionUtils from '../partial-execution-utils';
@@ -78,6 +80,34 @@ describe('WorkflowExecute', () => {
 				'checkForWorkflowIssues',
 			)
 			.mockImplementation(() => {});
+	});
+
+	it('should not trigger retry when error field is null', async () => {
+		const retryNode: INode = {
+			...createNodeData({ name: 'retryNode' }),
+			retryOnFail: true,
+			maxTries: 3,
+			waitBetweenTries: 1,
+		};
+		const workflow = new Workflow({
+			id: 'test',
+			nodes: [retryNode],
+			connections: {},
+			active: false,
+			nodeTypes,
+		});
+		const waitPromise = createDeferredPromise<IRun>();
+		const additionalData = Helpers.WorkflowExecuteAdditionalData(waitPromise);
+		const workflowExecute = new WorkflowExecute(additionalData, 'manual');
+		const runNodeSpy = jest.spyOn(workflowExecute, 'runNode').mockResolvedValue({
+			data: [[{ json: { error: null } }]],
+		});
+
+		await workflowExecute.run({ workflow, startNode: retryNode });
+		const result = await waitPromise.promise;
+
+		expect(result.finished).toBe(true);
+		expect(runNodeSpy).toHaveBeenCalledTimes(1);
 	});
 
 	describe('v0 execution order', () => {
