@@ -124,7 +124,7 @@ describe('AgentMessageList — forLlm working memory', () => {
 	it('does not inject the working-memory template when no state has been saved', () => {
 		const list = new AgentMessageList();
 		list.workingMemory = {
-			template: '# Thread memory\n- User facts:',
+			template: '# Thread memory\n- User entries:',
 			structured: false,
 			state: null,
 		};
@@ -159,16 +159,49 @@ describe('AgentMessageList — forLlm working memory', () => {
 
 		expect(prompt).toContain('private');
 		expect(prompt).toContain('read-only');
+		expect(prompt).toContain('<session-memory>');
+		expect(prompt).toContain('</session-memory>');
 		expect(prompt).toContain('Saved memory: user prefers concise debugging answers.');
 		expect(prompt).not.toContain('Template-only field');
 		expect(prompt).not.toContain('Current template');
+	});
+
+	it('renders user profile and session memory inside memory_blocks', () => {
+		const list = new AgentMessageList();
+		list.memoryProfile = {
+			userProfile: 'The user prefers concise answers.',
+		};
+		list.workingMemory = {
+			template: '# Thread memory',
+			structured: false,
+			state: 'Current objective: verify prompt sections.',
+		};
+
+		const prompt = systemContent(list);
+
+		expect(prompt).toContain('<memory_blocks>');
+		expect(prompt).toContain(
+			[
+				'<user-profile>',
+				'<description>Stable facts and preferences about the user or resource.</description>',
+				'<value>',
+				'The user prefers concise answers.',
+				'</value>',
+				'</user-profile>',
+			].join('\n'),
+		);
+		expect(prompt).toContain('<session-memory>');
+		expect(prompt).toContain('Current objective: verify prompt sections.');
+		expect(prompt.indexOf('<user-profile>')).toBeLessThan(prompt.indexOf('<session-memory>'));
+		expect(prompt).not.toContain('<agent-profile>');
+		expect(prompt).not.toContain('<memory>');
 	});
 
 	it('keeps recent history messages in LLM context when working memory is empty', () => {
 		const list = new AgentMessageList();
 		list.addHistory([makeDbMsg('recent history', new Date('2024-01-01T00:00:00.000Z'))]);
 		list.workingMemory = {
-			template: '# Thread memory\n- User facts:',
+			template: '# Thread memory\n- User entries:',
 			structured: false,
 			state: null,
 		};
@@ -258,6 +291,17 @@ describe('AgentMessageList — deserialize', () => {
 		const [newMsg] = list2.turnDelta();
 		expect(newMsg.createdAt).toBeInstanceOf(Date);
 		expect(newMsg.createdAt.getTime()).toBeGreaterThan(futureTs.getTime());
+	});
+
+	it('preserves injected profile context across serialization', () => {
+		const list = new AgentMessageList();
+		list.memoryProfile = { userProfile: 'Resource profile.' };
+
+		const restored = AgentMessageList.deserialize(list.serialize());
+
+		expect(restored.memoryProfile).toEqual({
+			userProfile: 'Resource profile.',
+		});
 	});
 });
 

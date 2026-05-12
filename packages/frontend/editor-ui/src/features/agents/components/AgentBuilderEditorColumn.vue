@@ -126,7 +126,8 @@ const i18n = useI18n();
 						<AgentMemoryPanel
 							:config="localConfig"
 							:disabled="isBuildChatStreaming"
-							embedded
+							:project-id="projectId"
+							:agent-id="agentId"
 							data-testid="agent-memory-panel"
 							@update:config="emit('update:config', $event)"
 						/>
